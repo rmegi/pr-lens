@@ -38,7 +38,18 @@ process.stdin.on('end', () => {
   }
   try {
     process.env.PATH = bin + path.delimiter + originalPath
-    await config.update('provider', 'claude-cli', vscode.ConfigurationTarget.Global)
+    const instructions = '# Team review guidelines\nCheck error handling first.'
+    await api.chat.saveSettings({ provider: 'claude-cli', model: '  ', instructions })
+    const saved = vscode.workspace.getConfiguration('prLens.ai')
+    assert.equal(saved.get('provider'), 'claude-cli')
+    assert.equal(saved.get('model'), '')
+    assert.equal(saved.get('instructions'), instructions)
+    await assert.rejects(api.chat.saveSettings({ provider: 'unknown', model: '', instructions }), /valid provider/)
+    await assert.rejects(api.chat.saveSettings({ provider: 'anthropic-api', model: ' ', instructions }), /model ID/)
+    await assert.rejects(api.chat.saveSettings({ provider: 'claude-cli', model: '', instructions: 'x'.repeat(100_001) }), /100,000/)
+    assert.equal(vscode.workspace.getConfiguration('prLens.ai').get('provider'), 'claude-cli')
+    assert.equal(vscode.workspace.getConfiguration('prLens.ai').get('instructions'), instructions)
+    checks.push('PASS: chat settings persist Markdown instructions and reject invalid input')
     await vscode.commands.executeCommand('prLens.showCommit', first)
     await vscode.commands.executeCommand('prLens.reviewChanges')
     assert.equal(api.chat.error, '')
@@ -47,6 +58,8 @@ process.stdin.on('end', () => {
     const prompt = fs.readFileSync(path.join(directory, 'prompt.txt'), 'utf8')
     assert.ok(prompt.includes(first))
     assert.ok(!prompt.includes('second.txt'))
+    assert.ok(prompt.includes(instructions))
+    assert.ok(vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.label === 'PR Lens Chat')))
     const args = JSON.parse(fs.readFileSync(path.join(directory, 'cli-args.json'), 'utf8'))
     assert.ok(args.includes('--allowedTools') && args.includes('Read') && args.includes('--disallowedTools') && args.includes('Write'))
     const groups = vscode.window.tabGroups.all.length
@@ -115,5 +128,6 @@ process.stdin.on('end', () => {
     server?.close()
     await config.update('provider', undefined, vscode.ConfigurationTarget.Global)
     await config.update('model', undefined, vscode.ConfigurationTarget.Global)
+    await config.update('instructions', undefined, vscode.ConfigurationTarget.Global)
   }
 }

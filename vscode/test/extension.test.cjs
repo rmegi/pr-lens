@@ -8,7 +8,21 @@ exports.run = async function () {
   const checks = []
   const passed = (message) => { checks.push(message); console.log(message) }
   const repo = path.join(process.env.PR_LENS_TEST_DIRECTORY, 'repository')
-  fs.mkdirSync(repo)
+  const extension = vscode.extensions.getExtension('rmegi.pr-lens')
+  assert.ok(extension)
+  const api = await extension.activate()
+  const command = async (name, ...args) => {
+    await vscode.commands.executeCommand(`prLens.${name}`, ...args)
+    assert.equal(api.error, '', `Command ${name}: ${api.error}`)
+  }
+  assert.equal(vscode.workspace.workspaceFolders[0].uri.fsPath, repo)
+  await command('refresh')
+  await command('selectBase')
+  assert.equal(api.info, undefined)
+  assert.deepEqual(api.getChildren(), [])
+  assert.ok(!(await vscode.commands.getCommands()).includes('prLens.openRepository'))
+  assert.ok(!JSON.stringify(extension.packageJSON.contributes).includes('prLens.openRepository'))
+  passed('PASS: non-Git workspace stays empty without a repository picker')
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
   git('init', '-q', '-b', 'main')
   git('config', 'user.name', 'Test')
@@ -29,14 +43,9 @@ exports.run = async function () {
   const second = commit('Feature two')
   fs.writeFileSync(path.join(repo, 'file name #1.txt'), 'uncommitted\n')
 
-  const extension = vscode.extensions.getExtension('rmegi.pr-lens')
-  assert.ok(extension)
-  const api = await extension.activate()
-  const command = async (name, ...args) => {
-    await vscode.commands.executeCommand(`prLens.${name}`, ...args)
-    assert.equal(api.error, '', `Command ${name}: ${api.error}`)
-  }
-  await command('openRepository', vscode.Uri.file(repo))
+  await command('refresh')
+  assert.equal(api.info.repo, repo)
+  assert.ok(!api.getChildren().some((item) => item.id === 'repo'))
   assert.equal(api.base, 'main')
   assert.equal(api.head, 'feature')
   assert.deepEqual(api.commits.map((c) => c.hash), [second, first])

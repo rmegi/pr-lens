@@ -36,7 +36,7 @@ class PrLens implements vscode.TreeDataProvider<Item>, vscode.Disposable {
   private repositoryRequest = 0
   private loadingHistory = false
 
-  constructor(private readonly context: vscode.ExtensionContext) {
+  constructor(context: vscode.ExtensionContext) {
     this.view = vscode.window.createTreeView('prLens.history', { treeDataProvider: this, showCollapseAll: true })
     this.chat = new AiChat(context, async (target, path, line) => {
       const file = target.comparison.files.find((f) => f.path === path)
@@ -55,7 +55,6 @@ class PrLens implements vscode.TreeDataProvider<Item>, vscode.Disposable {
         }
       }))
     }
-    command('openRepository', (uri?: vscode.Uri) => this.openRepository(uri))
     command('selectBase', (branch?: string) => this.selectBranch('base', branch))
     command('selectHead', (branch?: string) => this.selectBranch('head', branch))
     command('selectHistory', (branch?: string) => this.selectBranch('historyBranch', branch))
@@ -70,38 +69,30 @@ class PrLens implements vscode.TreeDataProvider<Item>, vscode.Disposable {
   }
 
   async initialize() {
-    const saved = this.context.workspaceState.get<string>('prLens.repository')
-    const candidates = [saved, ...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)].filter(Boolean) as string[]
-    for (const candidate of candidates) {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      let repo: string
       try {
-        await resolveRepo(candidate)
+        repo = await resolveRepo(folder.uri.fsPath)
       } catch { continue } // A workspace may not contain Git.
-      await vscode.commands.executeCommand('prLens.openRepository', vscode.Uri.file(candidate))
+      await this.openRepository(repo)
       return
     }
   }
 
-  async openRepository(uri?: vscode.Uri) {
-    if (!uri) {
-      const selected = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: 'Open a Git repository' })
-      uri = selected?.[0]
-    }
-    if (!uri) return
+  private async openRepository(repo: string) {
     const request = ++this.repositoryRequest
-    const repo = await resolveRepo(uri.fsPath)
     const info = await listBranches(repo)
     if (request !== this.repositoryRequest) return
     this.info = info
     this.base = info.defaultBase
     this.head = info.current && info.current !== 'HEAD' ? info.current : info.branches[0]?.name ?? ''
     this.historyBranch = this.head
-    await this.context.workspaceState.update('prLens.repository', repo)
     await vscode.commands.executeCommand('setContext', 'prLens.hasRepository', true)
     await Promise.all([this.loadComparison(), this.loadHistory(true)])
   }
 
   async refresh() {
-    if (!this.info) return this.openRepository()
+    if (!this.info) return this.initialize()
     const info = await listBranches(this.info.repo)
     if (info.repo !== this.info?.repo) return
     this.info = info
@@ -113,7 +104,7 @@ class PrLens implements vscode.TreeDataProvider<Item>, vscode.Disposable {
   }
 
   async selectBranch(target: 'base' | 'head' | 'historyBranch', branch?: string) {
-    if (!this.info) await this.openRepository()
+    if (!this.info) await this.initialize()
     const info = this.info
     if (!info) return
     if (branch === undefined) {
@@ -234,11 +225,9 @@ class PrLens implements vscode.TreeDataProvider<Item>, vscode.Disposable {
     if (item) return item.children ?? []
     if (!this.info) return []
     const controls = [
-      row(`Repository: ${this.info.name}`, 'repo', 'prLens.openRepository'),
       row(`Base: ${this.base || 'none'}`, 'base', 'prLens.selectBase'),
       row(`Compare: ${this.head || 'none'}`, 'head', 'prLens.selectHead'),
-      row(`History: ${this.historyBranch || 'none'}`, 'history', 'prLens.selectHistory'),
-      row('AI review / chat', 'chat', 'prLens.openChat')
+      row(`History: ${this.historyBranch || 'none'}`, 'history', 'prLens.selectHistory')
     ]
     if (this.commit) controls.push(row('Back to branch comparison', 'back', 'prLens.showBranchComparison'))
     const files = row(`Changed files (${this.comparison?.files.length ?? 0})`, 'files')
@@ -280,6 +269,6 @@ export async function activate(context: vscode.ExtensionContext) {
   fixPath()
   const lens = new PrLens(context)
   context.subscriptions.push(lens, vscode.workspace.registerTextDocumentContentProvider('pr-lens', new HistoricalDocuments()))
-  await lens.initialize()
+  await vscode.commands.executeCommand('prLens.refresh')
   return lens
 }

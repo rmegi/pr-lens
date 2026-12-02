@@ -1,6 +1,7 @@
 {
   "name": "pr-lens",
   "displayName": "PR Lens",
+  "icon": "media/pr-lens.png",
   "description": "Compare branches, browse commits, and discuss changes with AI in VS Code.",
   "version": "0.2.0",
   "publisher": "rmegi",
@@ -23,7 +24,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "PR Lens runs Git commands in the selected repository."
+      "description": "PR Lens runs Git commands in the workspace repository."
     },
     "virtualWorkspaces": {
       "supported": false
@@ -53,17 +54,11 @@
     "viewsWelcome": [
       {
         "view": "prLens.history",
-        "contents": "Compare branches and explore commit changes without switching your working tree.\n[Open repository](command:prLens.openRepository)",
+        "contents": "Open a Git repository folder in VS Code to compare branches and explore commit changes. PR Lens uses your workspace automatically.\n[Refresh](command:prLens.refresh)",
         "when": "!prLens.hasRepository"
       }
     ],
     "commands": [
-      {
-        "command": "prLens.openRepository",
-        "title": "Open Repository",
-        "category": "PR Lens",
-        "icon": "$(folder-opened)"
-      },
       {
         "command": "prLens.selectBase",
         "title": "Select Base Branch",
@@ -98,7 +93,7 @@
       },
       {
         "command": "prLens.openChat",
-        "title": "Open AI Chat",
+        "title": "Open Chat",
         "category": "PR Lens",
         "icon": "$(sparkle)"
       },
@@ -115,11 +110,6 @@
     ],
     "menus": {
       "view/title": [
-        {
-          "command": "prLens.openRepository",
-          "when": "view == prLens.history",
-          "group": "navigation@1"
-        },
         {
           "command": "prLens.refresh",
           "when": "view == prLens.history && prLens.hasRepository",
