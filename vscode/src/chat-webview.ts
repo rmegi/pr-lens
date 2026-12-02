@@ -8,11 +8,32 @@ let key = ''
 let busy = false
 let hasChanges = false
 const question = element<HTMLTextAreaElement>('question')
+const dialog = element<HTMLDialogElement>('settingsDialog')
+const provider = element<HTMLSelectElement>('provider')
+const model = element<HTMLInputElement>('model')
+const instructions = element<HTMLTextAreaElement>('instructions')
+let settings = { provider: 'claude-cli', model: '', instructions: '' }
 const send = (type: string, values: object = {}) => vscode.postMessage({ type, key, ...values })
 
-for (const type of ['review', 'stop', 'clear', 'settings', 'apiKey']) {
+for (const type of ['stop', 'apiKey', 'importInstructions']) {
   element(type).addEventListener('click', () => send(type))
 }
+element('settings').addEventListener('click', () => {
+  provider.value = settings.provider
+  model.value = settings.model
+  instructions.value = settings.instructions
+  element('settingsError').hidden = true
+  element('settingsStatus').textContent = ''
+  dialog.showModal()
+})
+element('closeSettings').addEventListener('click', () => dialog.close())
+element('clear').addEventListener('click', () => { send('clear'); dialog.close(); question.focus() })
+element('settingsForm').addEventListener('submit', (event) => {
+  event.preventDefault()
+  element<HTMLButtonElement>('saveSettings').disabled = true
+  element('settingsError').hidden = true
+  send('saveSettings', { provider: provider.value, model: model.value, instructions: instructions.value })
+})
 element('form').addEventListener('submit', (event) => {
   event.preventDefault()
   if (busy || !hasChanges || !question.value.trim()) return
@@ -33,22 +54,34 @@ element('messages').addEventListener('click', (event) => {
   if (link) { event.preventDefault(); send('link', { href: link.href }) }
 })
 window.addEventListener('message', ({ data }) => {
+  if (data?.type === 'instructionsLoaded') { instructions.value = data.text; return }
+  if (data?.type === 'settingsSaved' || data?.type === 'settingsError') {
+    element<HTMLButtonElement>('saveSettings').disabled = false
+    if (data.type === 'settingsSaved') dialog.close()
+    else { element('settingsError').textContent = data.error; element('settingsError').hidden = false }
+    return
+  }
   if (data?.type !== 'state') return
-  const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 100
+  const conversation = element('conversation')
+  const atBottom = conversation.scrollTop + conversation.clientHeight >= conversation.scrollHeight - 100
   if (key !== data.key) question.value = ''
   key = data.key
   busy = data.busy
   hasChanges = data.files.length > 0
-  element('target').textContent = data.target ?? 'Select a comparison in the PR Lens sidebar.'
-  element('provider').textContent = `${data.provider === 'claude-cli' ? 'Claude Code CLI' : 'Anthropic API'} · ${data.model || 'default model'}`
-  element<HTMLButtonElement>('review').disabled = busy || !hasChanges
+  settings = { provider: data.provider, model: data.model, instructions: data.instructions }
+  question.placeholder = hasChanges ? 'Ask about your changes…' : 'Select changes in the PR Lens sidebar first'
+  question.title = data.target ?? ''
   element<HTMLButtonElement>('send').disabled = busy || !hasChanges
+  element('send').hidden = busy
   element('stop').hidden = !busy
   element('empty').hidden = data.messages.length > 0
+  element('empty').textContent = hasChanges ? 'Ask about your changes.' : 'Select changes in the PR Lens sidebar to start chatting.'
   element('status').textContent = data.status
+  element('status').hidden = !data.status
+  element('settingsStatus').textContent = data.status
   const help = data.fix === 'cli-login' ? '\nOpen a terminal, run claude, and use /login. Then try again.'
     : data.fix === 'cli-missing' ? '\nInstall Claude Code on the machine containing this repository, then log in with claude.'
-    : data.fix === 'api-key' ? '\nUse the API key button to save a key, or choose Claude CLI in Settings.' : ''
+    : data.fix === 'api-key' ? '\nOpen Chat settings to save an API key or choose Claude CLI.' : ''
   element('error').textContent = data.error ? data.error + help : ''
   element('error').hidden = !data.error
   const messages = element('messages')
@@ -81,6 +114,6 @@ window.addEventListener('message', ({ data }) => {
     section.append(role, body)
     messages.append(section)
   }
-  if (atBottom && !question.matches(':focus')) window.scrollTo(0, document.documentElement.scrollHeight)
+  if (atBottom) conversation.scrollTop = conversation.scrollHeight
 })
 send('ready')

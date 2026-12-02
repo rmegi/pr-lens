@@ -43,11 +43,12 @@ export class AiChat implements vscode.Disposable {
 
   show() {
     if (this.panel) { this.panel.reveal(this.panel.viewColumn); return }
-    this.panel = vscode.window.createWebviewPanel('prLens.ai', 'PR Lens AI', vscode.ViewColumn.Beside, {
+    this.panel = vscode.window.createWebviewPanel('prLens.ai', 'PR Lens Chat', vscode.ViewColumn.Beside, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'out'), vscode.Uri.joinPath(this.context.extensionUri, 'media')]
     })
+    this.panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'pr-lens.png')
     const webview = this.panel.webview
     const nonce = randomBytes(24).toString('hex')
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'out', 'chat.js')).toString()
@@ -58,8 +59,19 @@ export class AiChat implements vscode.Disposable {
       try {
         if (!message || typeof message.type !== 'string') return
         if (message.type === 'ready') return this.postState()
-        if (message.type === 'settings') return void vscode.commands.executeCommand('workbench.action.openSettings', '@ext:rmegi.pr-lens')
         if (message.type === 'apiKey') return await this.setApiKey()
+        if (message.type === 'saveSettings') {
+          await this.saveSettings(message)
+          return void webview.postMessage({ type: 'settingsSaved' })
+        }
+        if (message.type === 'importInstructions') {
+          const files = await vscode.window.showOpenDialog({ canSelectMany: false, canSelectFiles: true, canSelectFolders: false, filters: { Markdown: ['md'] }, title: 'Import review instructions' })
+          if (!files?.[0]) return
+          if ((await vscode.workspace.fs.stat(files[0])).size > 100_000) throw new Error('Choose a Markdown file under 100 KB.')
+          const text = Buffer.from(await vscode.workspace.fs.readFile(files[0])).toString('utf8')
+          if (text.length > 100_000) throw new Error('Review instructions must be under 100,000 characters.')
+          return void webview.postMessage({ type: 'instructionsLoaded', text })
+        }
         if (message.key !== this.key()) return
         if (message.type === 'review') await this.send('Review these changes.', true)
         else if (message.type === 'send' && typeof message.text === 'string') await this.send(message.text)
@@ -72,7 +84,11 @@ export class AiChat implements vscode.Disposable {
         } else if (message.type === 'link' && typeof message.href === 'string' && /^https?:\/\//i.test(message.href)) {
           await vscode.env.openExternal(vscode.Uri.parse(message.href))
         }
-      } catch (e) { this.error = e instanceof Error ? e.message : String(e); this.postState() }
+      } catch (e) {
+        const error = e instanceof Error ? e.message : String(e)
+        if (['saveSettings', 'importInstructions', 'apiKey'].includes(message.type)) void webview.postMessage({ type: 'settingsError', error })
+        else { this.error = error; this.postState() }
+      }
     })
     this.panel.onDidDispose(() => { this.panel = undefined; this.stop() })
   }
@@ -83,8 +99,23 @@ export class AiChat implements vscode.Disposable {
       type: 'state', key: this.key(), target: this.target?.label,
       files: this.target?.comparison.files.map((f) => f.path) ?? [],
       messages: this.messages, busy: this.busy, status: this.status, error: this.error, fix: this.fix,
-      provider: config.get('provider', 'claude-cli'), model: config.get('model', '')
+      provider: config.get('provider', 'claude-cli'), model: config.get('model', ''), instructions: config.get('instructions', '')
     })
+  }
+
+  async saveSettings(settings: { provider: unknown; model: unknown; instructions: unknown }) {
+    if (settings.provider !== 'claude-cli' && settings.provider !== 'anthropic-api') throw new Error('Choose a valid provider.')
+    if (typeof settings.model !== 'string' || settings.model.length > 200) throw new Error('Enter a model ID of up to 200 characters.')
+    if (settings.provider === 'anthropic-api' && !settings.model.trim()) throw new Error('Enter a model ID for Anthropic API.')
+    if (typeof settings.instructions !== 'string' || settings.instructions.length > 100_000) throw new Error('Review instructions must be under 100,000 characters.')
+    const config = vscode.workspace.getConfiguration('prLens.ai')
+    for (const [name, value] of Object.entries({ provider: settings.provider, model: settings.model.trim(), instructions: settings.instructions })) {
+      const existing = config.inspect(name)
+      const target = existing?.workspaceFolderValue !== undefined ? vscode.ConfigurationTarget.WorkspaceFolder
+        : existing?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global
+      await config.update(name, value, target)
+    }
+    this.postState()
   }
 
   async setApiKey() {
@@ -113,8 +144,8 @@ export class AiChat implements vscode.Disposable {
       const config = vscode.workspace.getConfiguration('prLens.ai')
       const provider = config.get<string>('provider', 'claude-cli')
       const model = config.get<string>('model', '').trim()
-      if (provider !== 'claude-cli' && provider !== 'anthropic-api') throw new Error('Select a valid PR Lens AI provider in Settings.')
-      if (provider === 'anthropic-api' && !model) throw new Error('Set the Anthropic model ID in PR Lens AI settings first.')
+      if (provider !== 'claude-cli' && provider !== 'anthropic-api') throw new Error('Select a valid provider in Chat settings.')
+      if (provider === 'anthropic-api' && !model) throw new Error('Set the Anthropic model ID in Chat settings first.')
       const [material, info, apiKey] = await Promise.all([
         reviewMaterial(target.repo, target.comparison.mergeBase, target.comparison.head, target.commit),
         listBranches(target.repo),

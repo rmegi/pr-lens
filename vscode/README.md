@@ -10,19 +10,23 @@ Compare Git branches, inspect individual commits in VS Code's native diff editor
 4. Click a commit to show its changes against its first parent. Merge commits use their first parent; root commits show all files as additions. The commit list stays visible.
 5. Click a changed file to open its native diff, or **Back to branch comparison** to return.
 
+PR Lens automatically uses the first workspace folder that belongs to a Git repository. There is no separate repository picker. If you initialize Git after opening the folder, click **Refresh**.
+
 History loads in pages of 100. **Refresh** reloads local refs and returns to the branch comparison. Binary files and files over 5 MB show an explanatory message instead of a text diff. A shallow clone needs the selected commit's parent available locally.
 
 Git must be on PATH. The extension requires a trusted, filesystem-backed workspace; remote workspace execution is configured but has not been tested on SSH, WSL, or containers.
 
 ## AI review and chat
 
-Click **AI review / chat** in the sidebar, or run **PR Lens: Open AI Chat**. Click **Review changes** for a review of the selected branch comparison or commit, then ask follow-up questions. Replies stream as Markdown; `path:line` references to changed files open the historical diff. **Stop** cancels a request, and **New chat** clears the conversation. Changing the selected comparison starts a new conversation. Chat history stays in memory for this VS Code window.
+Click the **sparkle icon** in the PR Lens sidebar toolbar, or run **PR Lens: Open Chat**. In **PR Lens Chat**, ask for a review or type a question about the selected changes. Replies stream as Markdown; `path:line` references to changed files open the historical diff. **Stop** appears while a reply is running. Changing the selected comparison starts a new conversation. Chat history stays in memory for this VS Code window.
+
+The **gear icon** opens Chat settings: choose a provider and model, set or remove your API key, and paste Markdown review instructions or import a `.md` file (up to 100 KB). Click **Save** to apply provider, model, and instruction changes. Imported instructions are copied into settings; later edits to the file are not synced. **New chat** in settings clears the conversation.
 
 - **Claude Code CLI** is the default. Install `claude` and log in on the machine containing the repository. If login expires, run `claude` in a terminal and use `/login`. Reviews use the desktop app's existing read-only CLI provider.
-- **Anthropic API:** use the **API key** button or **PR Lens: Set Anthropic API Key**. The key is stored in VS Code secret storage. In Settings, select `anthropic-api` for `prLens.ai.provider` and enter the model ID in `prLens.ai.model`. The existing provider also supports its environment-based credentials.
+- **Anthropic API:** use **Set or remove API key** in Chat settings or **PR Lens: Set Anthropic API Key**. The key is stored in VS Code secret storage. Select **Anthropic API** and enter a model ID in Chat settings. The existing provider also supports its environment-based credentials.
 - `prLens.ai.instructions` adds team review guidelines. Leave the model blank for the Claude CLI default.
 
-Requests send the selected diff and conversation to the configured provider only when you click Review or Send. Requests over 400 KB ask for confirmation. Provider usage may incur charges. The Claude CLI can read surrounding files; the API provider receives only the supplied context.
+Requests send the selected diff, review instructions, and conversation to the configured provider only when you send a message or run **Review Selected Changes with AI**. Requests over 400 KB ask for confirmation. Provider usage may incur charges. The Claude CLI can read surrounding files; the API provider receives only the supplied context.
 
 ## Install locally
 
